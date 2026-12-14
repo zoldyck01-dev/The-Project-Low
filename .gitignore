@@ -1,0 +1,17 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+
+# local env (secrets — never commit)
+.env*.local
+.env
+
+# misc
+*.log
+.DS_Store
+.vercel/
+
+# typescript build cache
+*.tsbuildinfo
