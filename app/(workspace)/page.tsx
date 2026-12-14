@@ -122,6 +122,7 @@ export default function ChatPage() {
   const thinkingWrapRef = useRef<HTMLDivElement>(null);
 
   const active = conversations.find((c) => c.id === activeId) || null;
+  const showWelcome = !active || active.messages.length === 0;
   const thinkInfo = THINKING_LEVELS.find((t) => t.id === thinking) || THINKING_LEVELS[1];
 
   const scrollBottom = useCallback(() => {
@@ -130,8 +131,12 @@ export default function ChatPage() {
   }, []);
 
   useEffect(() => {
+    if (showWelcome) {
+      if (messagesRef.current) messagesRef.current.scrollTop = 0;
+      return;
+    }
     scrollBottom();
-  }, [activeId, active?.messages.length, streamText, busy, scrollBottom]);
+  }, [showWelcome, activeId, active?.messages.length, streamText, busy, scrollBottom]);
 
   // Close thinking menu on outside click & close overlays on Escape.
   useEffect(() => {
@@ -278,8 +283,6 @@ export default function ChatPage() {
     await streamAssistant(replyText);
     setStreamText(null);
   };
-
-  const showWelcome = !active || active.messages.length === 0;
 
   return (
     <section
