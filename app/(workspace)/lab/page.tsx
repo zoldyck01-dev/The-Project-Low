@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { AI_MODELS, THINKING_LEVELS, ENDPOINT_KEY, escapeHTML } from "@/lib/data";
+import { AI_MODELS, THINKING_LEVELS, escapeHTML } from "@/lib/data";
+import { useWorkspace } from "@/components/WorkspaceContext";
 
 type LabTab = "request" | "response" | "worker";
 
@@ -154,35 +155,20 @@ function highlight(raw: string, tab: LabTab): string {
 }
 
 export default function LabPage() {
+  const { model: modelId, thinking: thinkingId, endpoint: savedEndpoint, saveEndpoint: persistEndpoint, toast } = useWorkspace();
   const [tab, setTab] = useState<LabTab>("request");
   const [step, setStep] = useState(0);
-  const [modelId, setModelId] = useState("gemini-2.5-flash");
-  const [thinkingId, setThinkingId] = useState<string>("medium");
-  const [endpoint, setEndpoint] = useState("");
-  const [savedEndpoint, setSavedEndpoint] = useState("");
+  const [endpoint, setEndpoint] = useState(savedEndpoint);
   const [copied, setCopied] = useState(false);
-  const [toastMsg, setToastMsg] = useState("");
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const toast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(""), 2600);
-  };
+  useEffect(() => {
+    setEndpoint(savedEndpoint);
+  }, [savedEndpoint]);
 
   useEffect(() => {
-    try {
-      const ep = localStorage.getItem(ENDPOINT_KEY) || "";
-      setEndpoint(ep);
-      setSavedEndpoint(ep);
-    } catch { /* ignore */ }
-    // Auto-advance the flow diagram like the source.
     timer.current = setInterval(() => setStep((s) => (s + 1) % 4), 2600);
-    const sync = setInterval(() => {
-      const b = (window as any).__bil;
-      if (b?.model) setModelId(b.model);
-      if (b?.thinking) setThinkingId(b.thinking);
-    }, 800);
-    return () => { if (timer.current) clearInterval(timer.current); clearInterval(sync); };
+    return () => { if (timer.current) clearInterval(timer.current); };
   }, []);
 
   const meta = tabMeta(tab);
@@ -192,26 +178,19 @@ export default function LabPage() {
   const connected = savedEndpoint.trim().length > 0;
 
   const saveEndpoint = () => {
-    const v = endpoint.trim();
-    try {
-      if (v) localStorage.setItem(ENDPOINT_KEY, v);
-      else localStorage.removeItem(ENDPOINT_KEY);
-    } catch { /* ignore */ }
-    setSavedEndpoint(v);
-    toast(v ? "Endpoint tersimpan. Chat akan memakai endpoint ini." : "Endpoint dihapus. Kembali ke mode lokal server.");
+    persistEndpoint(endpoint);
   };
 
   const resetEndpoint = () => {
     setEndpoint("");
-    setSavedEndpoint("");
-    try { localStorage.removeItem(ENDPOINT_KEY); } catch { /* ignore */ }
-    toast("Endpoint direset ke mode lokal.");
+    persistEndpoint("");
   };
 
   const copyCode = async () => {
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
+      toast("Kode disalin ke clipboard.");
       setTimeout(() => setCopied(false), 1800);
     } catch { /* ignore */ }
   };
@@ -356,11 +335,10 @@ export default function LabPage() {
           </div>
           <div className="lab-endpoint-status" id="labEndpointStatus">
             <span className="ep-status-k">Status:</span>
-            <span>{connected ? `Terhubung ke ${savedEndpoint} — pesan chat dikirim ke endpoint ini.` : "Belum terhubung — balasan berjalan melalui gateway server (/api/chat)); tanpa AI_API_KEY server menampilkan pesan konfigurasi."}</span>
+            <span>{connected ? `Terhubung ke ${savedEndpoint} — pesan chat dikirim ke endpoint ini.` : "Belum terhubung — balasan berjalan melalui gateway server (/api/chat); tanpa AI_API_KEY server menampilkan pesan konfigurasi."}</span>
           </div>
         </div>
       </div>
-      <div className={"toast" + (toastMsg ? " show" : "")} role="status" aria-live="polite">{toastMsg}</div>
     </section>
   );
 }

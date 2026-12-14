@@ -3,9 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { STORAGE_KEY, LOCAL_QUOTA, formatBytes } from "@/lib/data";
 import { Accordion } from "@/components/Accordion";
-
-interface Msg { role: string; content?: string; attachments?: { size?: number; name?: string; type?: string; previewUrl?: string | null }[] }
-interface Conv { id: string; title: string; messages?: Msg[]; updatedAt?: number }
+import { useWorkspace } from "@/components/WorkspaceContext";
 
 function measureLocalStorage() {
   let chats = 0, prefs = 0, other = 0;
@@ -23,18 +21,13 @@ function measureLocalStorage() {
 }
 
 export default function UsagePage() {
-  const [conversations, setConversations] = useState<Conv[]>([]);
+  const { conversations } = useWorkspace();
   const [storage, setStorage] = useState({ chats: 0, prefs: 0, other: 0, total: 0 });
   const [tick, setTick] = useState(0);
 
   useEffect(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const data = raw ? JSON.parse(raw) : {};
-      setConversations(Array.isArray(data.conversations) ? data.conversations : []);
-    } catch { setConversations([]); }
     setStorage(measureLocalStorage());
-  }, [tick]);
+  }, [conversations, tick]);
 
   const u = useMemo(() => {
     const r = { convs: conversations.length, msgs: 0, user: 0, ai: 0, chars: 0, att: 0, attBytes: 0, img: 0, perConv: [] as { title: string; count: number }[] };

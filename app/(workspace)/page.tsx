@@ -8,10 +8,7 @@ import {
   MAX_FILE_SIZE,
   MAX_FILES,
   MAX_TOTAL_SIZE,
-  STORAGE_KEY,
-  THINKING_KEY,
   THINKING_LEVELS,
-  ENDPOINT_KEY,
   extOf,
   formatBytes,
   isImageName,
@@ -19,38 +16,25 @@ import {
   type ThinkingId,
 } from "@/lib/data";
 import { BrandDots } from "@/components/Shell";
+import {
+  useWorkspace,
+  type AttachmentMeta,
+  type ConvMessage,
+  type Conversation,
+} from "@/components/WorkspaceContext";
 
-interface AttachmentMeta {
-  name: string;
-  size: number;
-  type: string;
-  previewUrl: string | null;
-}
 interface Attachment extends AttachmentMeta {
   id: string;
   /** data URL for images; extracted text for txt/md-family documents */
   dataUrl?: string;
   text?: string;
 }
-interface Msg {
-  role: "user" | "assistant";
-  content: string;
-  at: number;
-  meta?: string;
-  attachments?: AttachmentMeta[];
-}
-interface Conversation {
-  id: string;
-  title: string;
-  messages: Msg[];
-  updatedAt: number;
-}
 
 const SUGGESTIONS = [
-  { prompt: "Jelaskan konsep API Router untuk menghubungkan banyak model AI dalam satu paragraf singkat.", title: "Jelaskan konsep API Router AI dengan sederhana." },
-  { prompt: "Bantu saya membuat struktur proyek website HTML, CSS, dan JavaScript.", title: "Bantu saya membuat proyek coding." },
-  { prompt: "Buatkan rencana belajar yang terstruktur untuk minggu ini.", title: "Buat rencana belajar yang terstruktur." },
-  { prompt: "Berikan tiga ide proyek akhir pekan yang menggunakan AI gratis.", title: "Temukan ide proyek AI yang menarik." },
+  { tag: "Arsitektur", prompt: "Jelaskan konsep API Router untuk menghubungkan banyak model AI dalam satu paragraf singkat.", title: "Jelaskan konsep API Router AI dengan sederhana." },
+  { tag: "Coding", prompt: "Bantu saya membuat struktur proyek website HTML, CSS, dan JavaScript.", title: "Bantu saya membuat struktur proyek coding." },
+  { tag: "Belajar", prompt: "Buatkan rencana belajar yang terstruktur untuk minggu ini.", title: "Buat rencana belajar yang terstruktur." },
+  { tag: "Eksplorasi", prompt: "Berikan tiga ide proyek akhir pekan yang menggunakan AI gratis.", title: "Temukan ide proyek AI akhir pekan." },
 ];
 
 const TEXT_EXT = new Set(["txt", "md", "json", "csv", "js", "ts", "py", "html", "css", "java", "cpp", "sql", "xml"]);
@@ -114,69 +98,28 @@ function readAsText(file: File): Promise<string> {
 }
 
 export default function ChatPage() {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeId, setActiveId] = useState<string | null>(null);
+  const {
+    conversations,
+    activeId,
+    setConversationsState,
+    model,
+    thinking,
+    setThinkingLevel,
+    endpoint,
+    toast,
+  } = useWorkspace();
+
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
-  const [thinking, setThinking] = useState<ThinkingId>("medium");
   const [thinkingOpen, setThinkingOpen] = useState(false);
   const [streamText, setStreamText] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; caption: string } | null>(null);
-  const [toastMsg, setToastMsg] = useState("");
   const messagesRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const loaded = useRef(false);
-
-  const toast = useCallback((msg: string) => {
-    setToastMsg(msg);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToastMsg(""), 2600);
-  }, []);
-
-  const persist = useCallback((convs: Conversation[], act: string | null) => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ conversations: convs, activeId: act }));
-    } catch {
-      toast("Penyimpanan browser penuh.");
-    }
-  }, [toast]);
-
-  useEffect(() => {
-    if (loaded.current) return;
-    loaded.current = true;
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const data = JSON.parse(raw);
-        if (Array.isArray(data.conversations)) setConversations(data.conversations);
-        if (typeof data.activeId === "string") setActiveId(data.activeId);
-      }
-    } catch { /* ignore */ }
-    try {
-      const t = localStorage.getItem(THINKING_KEY);
-      if (t && THINKING_LEVELS.some((x) => x.id === t)) setThinking(t as ThinkingId);
-    } catch { /* ignore */ }
-  }, []);
-
-  // Sidebar (Shell) and this page share localStorage; re-read when pathname
-  // returns so renames/deletes made in the sidebar show up here.
-  useEffect(() => {
-    const onFocus = () => {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return;
-        const data = JSON.parse(raw);
-        if (Array.isArray(data.conversations)) setConversations(data.conversations);
-        if (typeof data.activeId === "string") setActiveId(data.activeId);
-      } catch { /* ignore */ }
-    };
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, []);
+  const thinkingWrapRef = useRef<HTMLDivElement>(null);
 
   const active = conversations.find((c) => c.id === activeId) || null;
   const thinkInfo = THINKING_LEVELS.find((t) => t.id === thinking) || THINKING_LEVELS[1];
@@ -186,13 +129,36 @@ export default function ChatPage() {
     if (m) m.scrollTop = m.scrollHeight;
   }, []);
 
-  useEffect(() => { scrollBottom(); }, [activeId, active?.messages.length, streamText, busy]);
+  useEffect(() => {
+    scrollBottom();
+  }, [activeId, active?.messages.length, streamText, busy, scrollBottom]);
+
+  // Close thinking menu on outside click & close overlays on Escape.
+  useEffect(() => {
+    const onPointerDown = (e: MouseEvent) => {
+      if (thinkingOpen && thinkingWrapRef.current && !thinkingWrapRef.current.contains(e.target as Node)) {
+        setThinkingOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setThinkingOpen(false);
+        setLightbox(null);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [thinkingOpen]);
 
   const autoResize = () => {
     const ta = inputRef.current;
     if (!ta) return;
     ta.style.height = "auto";
-    ta.style.height = Math.min(ta.scrollHeight, 200) + "px";
+    ta.style.height = Math.min(ta.scrollHeight, 180) + "px";
   };
 
   const addFiles = async (files: FileList | File[]) => {
@@ -233,13 +199,11 @@ export default function ChatPage() {
   const removeAttachment = (id: string) => setAttachments((a) => a.filter((x) => x.id !== id));
 
   const pickThinking = (id: ThinkingId) => {
-    setThinking(id);
-    try { localStorage.setItem(THINKING_KEY, id); } catch { /* ignore */ }
+    setThinkingLevel(id);
     setThinkingOpen(false);
   };
 
-  // Client-side simulated streaming, exactly like the source: server answers
-  // stream:false, this effect types it out (respecting reduced motion).
+  // Client-side simulated streaming, preserving original behavior (stream: false).
   const streamAssistant = (fullText: string) =>
     new Promise<void>((resolve) => {
       const text = String(fullText || "");
@@ -272,7 +236,7 @@ export default function ChatPage() {
       convs = [conv, ...convs];
     }
     const userCount = conv.messages.filter((m) => m.role === "user").length;
-    const userMsg: Msg = { role: "user", content: text || "(lampiran)", attachments: attsForMsg, at: Date.now() };
+    const userMsg: ConvMessage = { role: "user", content: text || "(lampiran)", attachments: attsForMsg, at: Date.now() };
     const updated: Conversation = {
       ...conv,
       title: userCount === 0 ? autoTitle(text || attsForMsg[0]?.name || "Percakapan") : conv.title,
@@ -280,18 +244,14 @@ export default function ChatPage() {
       updatedAt: Date.now(),
     };
     convs = convs.map((c) => (c.id === updated.id ? updated : c));
-    setConversations(convs);
-    setActiveId(updated.id);
-    persist(convs, updated.id);
+    setConversationsState(convs, updated.id);
     setPrompt("");
     setAttachments([]);
     requestAnimationFrame(autoResize);
 
     setBusy(true);
     let replyText: string;
-    let metaSuffix = "";
     try {
-      const endpoint = (() => { try { return localStorage.getItem(ENDPOINT_KEY) || ""; } catch { return ""; } })();
       const apiMessages = updated.messages.map((m) => ({
         role: m.role,
         content: m.content,
@@ -300,21 +260,19 @@ export default function ChatPage() {
       const res = await fetch(endpoint || "/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ thinkingLevel: thinking, reasoningEffort: thinking, messages: apiMessages }),
+        body: JSON.stringify({ model, thinkingLevel: thinking, reasoningEffort: thinking, messages: apiMessages }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data?.error || `Permintaan ke AI gagal (${res.status}).`);
       replyText = String(data?.content || "").trim() || "(Respons kosong dari AI.)";
-      if (data?.imageDelivered) metaSuffix = "";
     } catch (err: any) {
       replyText = err instanceof Error ? err.message : "Terjadi kesalahan. Silakan coba lagi.";
     }
-    const modelName = (window as any).__bil?.model ? (AI_MODELS.find((m) => m.id === (window as any).__bil.model)?.name || "Model AI") : "Model AI";
-    const aiMsg: Msg = { role: "assistant", content: replyText, meta: `${modelName} · Berpikir: ${thinkInfo.label}`, at: Date.now() };
+    const modelName = AI_MODELS.find((m) => m.id === model)?.name || "Model AI";
+    const aiMsg: ConvMessage = { role: "assistant", content: replyText, meta: `${modelName} · Berpikir: ${thinkInfo.label}`, at: Date.now() };
     const finalConv: Conversation = { ...updated, messages: [...updated.messages, aiMsg], updatedAt: Date.now() };
     const finalConvs = convs.map((c) => (c.id === finalConv.id ? finalConv : c));
-    setConversations(finalConvs);
-    persist(finalConvs, finalConv.id);
+    setConversationsState(finalConvs, finalConv.id);
     setBusy(false);
     setStreamText("");
     await streamAssistant(replyText);
@@ -337,7 +295,7 @@ export default function ChatPage() {
           <div className="welcome" id="welcome">
             <div className="welcome-mark" aria-hidden="true"><BrandDots size="lg" /></div>
             <h1>Apa yang bisa saya bantu?</h1>
-            <p>Selamat datang di Bilhatestudyright. Satu ruang kerja chatbot berbasis gratis untuk belajar, menulis, berpikir, dan membangun sesuatu.</p>
+            <p>Ruang kerja AI minimalis untuk belajar, menulis, riset, dan pemrograman dalam satu tempat.</p>
             <div className="suggestions">
               {SUGGESTIONS.map((s) => (
                 <button
@@ -347,6 +305,7 @@ export default function ChatPage() {
                   data-prompt={s.prompt}
                   onClick={() => { setPrompt(s.prompt); requestAnimationFrame(() => { autoResize(); inputRef.current?.focus(); }); }}
                 >
+                  <span className="suggestion-tag">{s.tag}</span>
                   <strong>{s.title}</strong>
                 </button>
               ))}
@@ -409,7 +368,8 @@ export default function ChatPage() {
           <textarea
             id="promptInput"
             ref={inputRef}
-            placeholder="Pesan ke Bilhatestudyright..." aria-label="Pesan"
+            placeholder="Tulis pesan ke Bilhatestudyright..."
+            aria-label="Pesan"
             rows={1}
             value={prompt}
             onChange={(e) => { setPrompt(e.target.value); autoResize(); }}
@@ -420,7 +380,7 @@ export default function ChatPage() {
           <div className="composer-actions">
             <div className="composer-left">
               <button type="button" className="tool-btn" id="attachBtn" title="Lampirkan file atau gambar" aria-label="Lampirkan file" onClick={() => fileRef.current?.click()}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
               </button>
               <input
                 type="file"
@@ -433,7 +393,7 @@ export default function ChatPage() {
               />
             </div>
             <div className="composer-right">
-              <div className="thinking-wrap">
+              <div className="thinking-wrap" ref={thinkingWrapRef}>
                 <button type="button" className="thinking-trigger" id="thinkingTrigger" aria-haspopup="listbox" aria-expanded={thinkingOpen} title="Atur tingkat berpikir AI" onClick={() => setThinkingOpen(!thinkingOpen)}>
                   <span className="thinking-bars" id="thinkingBars" data-level={thinking} aria-hidden="true"><i /><i /><i /><i /></span>
                   <span id="thinkingLabel">Berpikir: {thinkInfo.label}</span>
@@ -451,7 +411,7 @@ export default function ChatPage() {
                 </div>
               </div>
               <button type="button" className="send-btn" id="sendBtn" title="Kirim" aria-label="Kirim" disabled={busy || (!prompt.trim() && attachments.length === 0)} onClick={send}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></svg>
               </button>
             </div>
           </div>
@@ -461,7 +421,7 @@ export default function ChatPage() {
 
       <div className={"drag-overlay" + (dragOver ? " show" : "")} id="dragOverlay" aria-hidden="true">
         <div className="drag-content">
-          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
           <p>Lepaskan untuk melampirkan file</p>
         </div>
       </div>
@@ -476,13 +436,22 @@ export default function ChatPage() {
           </div>
         </div>
       )}
-      <div className={"toast" + (toastMsg ? " show" : "")} role="status" aria-live="polite">{toastMsg}</div>
     </section>
   );
 }
 
-function MessageRow({ msg, onImage }: { msg: Msg; onImage: (src: string, cap: string) => void }) {
+function MessageRow({ msg, onImage }: { msg: ConvMessage; onImage: (src: string, cap: string) => void }) {
   const isUser = msg.role === "user";
+  const [copied, setCopied] = useState(false);
+
+  const copyReply = async () => {
+    try {
+      await navigator.clipboard.writeText(msg.content || "");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch { /* ignore */ }
+  };
+
   return (
     <div className={"message-row " + (isUser ? "user" : "assistant")}>
       <div className="message-avatar" aria-hidden="true">
@@ -515,7 +484,15 @@ function MessageRow({ msg, onImage }: { msg: Msg; onImage: (src: string, cap: st
           </div>
         )}
         <div className="bubble" dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content || "") }} />
-        {!isUser && msg.meta && <div className="msg-meta-tag">{msg.meta}</div>}
+        {!isUser && (
+          <div className="msg-footer">
+            {msg.meta ? <div className="msg-meta-tag">{msg.meta}</div> : <span />}
+            <button type="button" className={"msg-copy-btn" + (copied ? " copied" : "")} onClick={copyReply} aria-label="Salin balasan">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
+              {copied ? "Tersalin" : "Salin"}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

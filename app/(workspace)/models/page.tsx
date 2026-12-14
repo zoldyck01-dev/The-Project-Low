@@ -1,43 +1,19 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { AI_MODELS, MODEL_KEY } from "@/lib/data";
+import { useMemo, useState } from "react";
+import { AI_MODELS } from "@/lib/data";
+import { useWorkspace } from "@/components/WorkspaceContext";
 
 type Filter = "all" | "available" | "coming_soon";
 
 export default function ModelsPage() {
+  const { model: selected, pickModel } = useWorkspace();
   const [filter, setFilter] = useState<Filter>("all");
   const [query, setQuery] = useState("");
-  const [selected, setSelected] = useState("gemini-2.5-flash");
-  const [toastMsg, setToastMsg] = useState("");
-
-  useEffect(() => {
-    try {
-      const m = localStorage.getItem(MODEL_KEY);
-      if (m) setSelected(m);
-      // Honor a model picked in the topbar menu (window bridge from Shell).
-      const iv = setInterval(() => {
-        const cur = (window as any).__bil?.model;
-        if (cur) setSelected(cur);
-      }, 800);
-      return () => clearInterval(iv);
-    } catch { /* ignore */ }
-  }, []);
-
-  const toast = (msg: string) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(""), 2600);
-  };
 
   const pick = (id: string, status: string) => {
-    if (status !== "available") {
-      toast("Model ini berstatus Coming Soon dan belum dapat dipilih.");
-      return;
-    }
-    setSelected(id);
-    try { localStorage.setItem(MODEL_KEY, id); } catch { /* ignore */ }
     const m = AI_MODELS.find((x) => x.id === id);
-    if (m) toast("Model aktif: " + m.name + " (Gratis)");
+    pickModel(id, status, m ? `Model aktif: ${m.name} (Gratis)` : undefined);
   };
 
   const filtered = useMemo(() => {
@@ -132,7 +108,6 @@ export default function ModelsPage() {
           })}
         </div>
       </div>
-      <div className={"toast" + (toastMsg ? " show" : "")} role="status" aria-live="polite">{toastMsg}</div>
     </section>
   );
 }
