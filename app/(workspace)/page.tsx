@@ -31,10 +31,10 @@ interface Attachment extends AttachmentMeta {
 }
 
 const SUGGESTIONS = [
-  { tag: "Arsitektur", prompt: "Jelaskan konsep API Router untuk menghubungkan banyak model AI dalam satu paragraf singkat.", title: "Jelaskan konsep API Router AI dengan sederhana." },
-  { tag: "Coding", prompt: "Bantu saya membuat struktur proyek website HTML, CSS, dan JavaScript.", title: "Bantu saya membuat struktur proyek coding." },
-  { tag: "Belajar", prompt: "Buatkan rencana belajar yang terstruktur untuk minggu ini.", title: "Buat rencana belajar yang terstruktur." },
-  { tag: "Eksplorasi", prompt: "Berikan tiga ide proyek akhir pekan yang menggunakan AI gratis.", title: "Temukan ide proyek AI akhir pekan." },
+  { prompt: "Jelaskan konsep API Router untuk menghubungkan banyak model AI dalam satu paragraf singkat.", title: "Jelaskan konsep API Router AI dengan sederhana." },
+  { prompt: "Bantu saya membuat struktur proyek website HTML, CSS, dan JavaScript.", title: "Bantu saya membuat proyek coding." },
+  { prompt: "Buatkan rencana belajar yang terstruktur untuk minggu ini.", title: "Buat rencana belajar yang terstruktur." },
+  { prompt: "Berikan tiga ide proyek akhir pekan yang menggunakan AI gratis.", title: "Temukan ide proyek AI yang menarik." },
 ];
 
 const TEXT_EXT = new Set(["txt", "md", "json", "csv", "js", "ts", "py", "html", "css", "java", "cpp", "sql", "xml"]);
@@ -295,7 +295,7 @@ export default function ChatPage() {
           <div className="welcome" id="welcome">
             <div className="welcome-mark" aria-hidden="true"><BrandDots size="lg" /></div>
             <h1>Apa yang bisa saya bantu?</h1>
-            <p>Ruang kerja AI minimalis untuk belajar, menulis, riset, dan pemrograman dalam satu tempat.</p>
+            <p>Selamat datang di Bilhatestudyright. Satu ruang kerja chatbot berbasis gratis untuk belajar, menulis, berpikir, dan membangun sesuatu.</p>
             <div className="suggestions">
               {SUGGESTIONS.map((s) => (
                 <button
@@ -305,7 +305,6 @@ export default function ChatPage() {
                   data-prompt={s.prompt}
                   onClick={() => { setPrompt(s.prompt); requestAnimationFrame(() => { autoResize(); inputRef.current?.focus(); }); }}
                 >
-                  <span className="suggestion-tag">{s.tag}</span>
                   <strong>{s.title}</strong>
                 </button>
               ))}
@@ -368,7 +367,7 @@ export default function ChatPage() {
           <textarea
             id="promptInput"
             ref={inputRef}
-            placeholder="Tulis pesan ke Bilhatestudyright..."
+            placeholder="Pesan ke Bilhatestudyright..."
             aria-label="Pesan"
             rows={1}
             value={prompt}
@@ -380,7 +379,7 @@ export default function ChatPage() {
           <div className="composer-actions">
             <div className="composer-left">
               <button type="button" className="tool-btn" id="attachBtn" title="Lampirkan file atau gambar" aria-label="Lampirkan file" onClick={() => fileRef.current?.click()}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" /></svg>
               </button>
               <input
                 type="file"
@@ -411,7 +410,7 @@ export default function ChatPage() {
                 </div>
               </div>
               <button type="button" className="send-btn" id="sendBtn" title="Kirim" aria-label="Kirim" disabled={busy || (!prompt.trim() && attachments.length === 0)} onClick={send}>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="19" x2="12" y2="5" /><polyline points="5 12 12 5 19 12" /></svg>
               </button>
             </div>
           </div>
@@ -421,7 +420,7 @@ export default function ChatPage() {
 
       <div className={"drag-overlay" + (dragOver ? " show" : "")} id="dragOverlay" aria-hidden="true">
         <div className="drag-content">
-          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" /></svg>
           <p>Lepaskan untuk melampirkan file</p>
         </div>
       </div>
@@ -442,16 +441,6 @@ export default function ChatPage() {
 
 function MessageRow({ msg, onImage }: { msg: ConvMessage; onImage: (src: string, cap: string) => void }) {
   const isUser = msg.role === "user";
-  const [copied, setCopied] = useState(false);
-
-  const copyReply = async () => {
-    try {
-      await navigator.clipboard.writeText(msg.content || "");
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
-    } catch { /* ignore */ }
-  };
-
   return (
     <div className={"message-row " + (isUser ? "user" : "assistant")}>
       <div className="message-avatar" aria-hidden="true">
@@ -484,15 +473,7 @@ function MessageRow({ msg, onImage }: { msg: ConvMessage; onImage: (src: string,
           </div>
         )}
         <div className="bubble" dangerouslySetInnerHTML={{ __html: renderMarkdown(msg.content || "") }} />
-        {!isUser && (
-          <div className="msg-footer">
-            {msg.meta ? <div className="msg-meta-tag">{msg.meta}</div> : <span />}
-            <button type="button" className={"msg-copy-btn" + (copied ? " copied" : "")} onClick={copyReply} aria-label="Salin balasan">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></svg>
-              {copied ? "Tersalin" : "Salin"}
-            </button>
-          </div>
-        )}
+        {!isUser && msg.meta && <div className="msg-meta-tag">{msg.meta}</div>}
       </div>
     </div>
   );

@@ -49,6 +49,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [kbOpen, setKbOpen] = useState(false);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [model, setModel] = useState("gemini-2.5-flash");
   const [thinking, setThinking] = useState<ThinkingId>("medium");
@@ -59,8 +60,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const [renameValue, setRenameValue] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<Conversation | null>(null);
   const [clearAllOpen, setClearAllOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsEndpointDraft, setSettingsEndpointDraft] = useState("");
   const [toastMsg, setToastMsg] = useState("");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const modelWrapRef = useRef<HTMLDivElement>(null);
@@ -86,7 +85,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     persist(convs, act);
   }, [persist]);
 
-  // Initial load from localStorage (client-only, preserves all existing keys).
+  // Initial load from localStorage (client-only, preserves all original keys).
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
@@ -116,16 +115,31 @@ export default function Shell({ children }: { children: React.ReactNode }) {
     try {
       const ep = localStorage.getItem(ENDPOINT_KEY) || "";
       setEndpoint(ep);
-      setSettingsEndpointDraft(ep);
     } catch { /* ignore */ }
   }, []);
 
-  // Keep window.__bil synchronized for any external / status checks.
+  // Track mobile visualViewport height so soft keyboard never hides composer or last message.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const syncViewport = () => {
+      document.documentElement.style.setProperty("--app-h", `${Math.round(vv.height)}px`);
+      const keyboardVisible = window.innerHeight - vv.height > 140;
+      setKbOpen(keyboardVisible);
+    };
+    syncViewport();
+    vv.addEventListener("resize", syncViewport);
+    return () => {
+      vv.removeEventListener("resize", syncViewport);
+    };
+  }, []);
+
+  // Keep window.__bil synchronized for status checks & snippets.
   useEffect(() => {
     (window as any).__bil = { model, thinking, toast };
   }, [model, thinking, toast]);
 
-  // Close model selector on outside click or Escape; close modals on Escape.
+  // Close model selector on outside click; close dropdowns/modals/drawer on Escape.
   useEffect(() => {
     const onPointerDown = (e: MouseEvent) => {
       if (modelMenuOpen && modelWrapRef.current && !modelWrapRef.current.contains(e.target as Node)) {
@@ -138,7 +152,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         setRenameTarget(null);
         setDeleteTarget(null);
         setClearAllOpen(false);
-        setSettingsOpen(false);
         setSidebarOpen(false);
       }
     };
@@ -179,12 +192,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const saveEndpoint = useCallback((url: string) => {
     const clean = url.trim();
     setEndpoint(clean);
-    setSettingsEndpointDraft(clean);
     try {
       if (clean) localStorage.setItem(ENDPOINT_KEY, clean);
       else localStorage.removeItem(ENDPOINT_KEY);
     } catch { /* ignore */ }
-    toast(clean ? "Endpoint tersimpan. Chat akan memakai endpoint ini." : "Endpoint dihapus. Kembali ke gateway server bawaan.");
+    toast(clean ? "Endpoint tersimpan. Chat akan memakai endpoint ini." : "Endpoint dihapus. Kembali ke mode lokal server.");
   }, [toast]);
 
   const newChat = useCallback(() => {
@@ -285,7 +297,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
 
   return (
     <WorkspaceContext.Provider value={ctxValue}>
-      <div className={"app" + (sidebarOpen ? " kb-open" : "")}>
+      <div className={"app" + (kbOpen ? " kb-open" : "")}>
         <aside id="sidebar" className={"sidebar" + (sidebarOpen ? " open" : "")} aria-label="Sidebar">
           <div className="brand">
             <div className="brand-mark" aria-hidden="true"><BrandDots /></div>
@@ -293,24 +305,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
               <div className="brand-name">Bilhatestudyright</div>
               <div className="brand-sub">AI Workspace</div>
             </div>
-            <button
-              type="button"
-              className="icon-btn mobile-close-btn"
-              aria-label="Tutup menu"
-              onClick={() => setSidebarOpen(false)}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-            </button>
-          </div>
-
-          <div className="sidebar-cta-wrap">
-            <button type="button" className="sidebar-new-chat" id="newChatBtn" onClick={newChat}>
-              <span className="sidebar-new-chat-left">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-                Percakapan Baru
-              </span>
-              <span className="sidebar-kbd">+</span>
-            </button>
           </div>
 
           <nav className="sidebar-nav" aria-label="Navigasi utama">
@@ -321,13 +315,17 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 className={"nav-item" + (nav === n.id ? " active" : "")}
                 onClick={() => setSidebarOpen(false)}
               >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round">{n.icon}</svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">{n.icon}</svg>
                 {n.label}
               </Link>
             ))}
+            <button type="button" className="nav-item" id="newChatBtn" onClick={newChat}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
+              Percakapan Baru
+            </button>
           </nav>
 
-          <div className="sidebar-section">Riwayat</div>
+          <div className="sidebar-section">Recent</div>
           <div className="conv-list" id="convList">
             {sorted.length === 0 ? (
               <div className="conv-empty">Belum ada percakapan. Mulai dengan pesan pertamamu.</div>
@@ -343,7 +341,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 >
                   <span className="conv-title" title={conv.title}>{conv.title}</span>
                   <span className="conv-actions">
-                    <button type="button" className="conv-action" title="Ubah nama" aria-label="Rename percakapan" onClick={(e) => { e.stopPropagation(); setRenameTarget(conv); setRenameValue(conv.title); }}>
+                    <button type="button" className="conv-action" title="Rename" aria-label="Rename percakapan" onClick={(e) => { e.stopPropagation(); setRenameTarget(conv); setRenameValue(conv.title); }}>
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z" /></svg>
                     </button>
                     <button type="button" className="conv-action" data-action="delete" title="Hapus" aria-label="Hapus percakapan" onClick={(e) => { e.stopPropagation(); setDeleteTarget(conv); }}>
@@ -356,25 +354,16 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="sidebar-footer">
-            <button
-              type="button"
-              className="nav-item"
-              id="settingsBtn"
-              onClick={() => { setSettingsEndpointDraft(endpoint); setSettingsOpen(true); setSidebarOpen(false); }}
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
-              Pengaturan
-            </button>
             <button type="button" className="nav-item" id="themeToggle" onClick={toggleTheme}>
               {theme === "dark" ? (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.22" y1="4.22" x2="5.64" y2="5.64" /><line x1="18.36" y1="18.36" x2="19.78" y2="19.78" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.22" y1="19.78" x2="5.64" y2="18.36" /><line x1="18.36" y1="5.64" x2="19.78" y2="4.22" /></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
               ) : (
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.22" y1="4.22" x2="5.64" y2="5.64" /><line x1="18.36" y1="18.36" x2="19.78" y2="19.78" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.22" y1="19.78" x2="5.64" y2="18.36" /><line x1="18.36" y1="5.64" x2="19.78" y2="4.22" /></svg>
               )}
-              {theme === "dark" ? "Mode Terang" : "Mode Gelap"}
+              Ganti Tema
             </button>
             <button type="button" className="nav-item" id="clearAllBtn" onClick={() => setClearAllOpen(true)}>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg>
               Hapus Semua Riwayat
             </button>
             <div className="account">
@@ -393,11 +382,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
           <header className="topbar">
             <div className="topbar-left">
               <button type="button" className="icon-btn mobile-menu" id="menuBtn" aria-label="Buka menu" onClick={() => setSidebarOpen(!sidebarOpen)}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6" /><line x1="3" y1="12" x2="21" y2="12" /><line x1="3" y1="18" x2="21" y2="18" /></svg>
               </button>
               <div className="model-wrap" ref={modelWrapRef}>
                 <button type="button" className="model-trigger" id="modelTrigger" aria-haspopup="listbox" aria-expanded={modelMenuOpen} onClick={() => setModelMenuOpen(!modelMenuOpen)}>
-                  <span className="model-dot" aria-hidden="true" />
                   <span className="model-name" id="currentModel">{currentModel.name}</span>
                   <svg className="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9" /></svg>
                 </button>
@@ -446,23 +434,13 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             </div>
             <div className="topbar-right">
               <button type="button" className="icon-btn desktop-only" id="topNewChat" title="Percakapan baru" aria-label="Percakapan baru" onClick={newChat}>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                id="topSettings"
-                title="Pengaturan"
-                aria-label="Pengaturan"
-                onClick={() => { setSettingsEndpointDraft(endpoint); setSettingsOpen(true); }}
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" /></svg>
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" /></svg>
               </button>
               <button type="button" className="icon-btn" id="topTheme" title="Ganti tema" aria-label="Ganti tema" onClick={toggleTheme}>
                 {theme === "dark" ? (
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.22" y1="4.22" x2="5.64" y2="5.64" /><line x1="18.36" y1="18.36" x2="19.78" y2="19.78" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.22" y1="19.78" x2="5.64" y2="18.36" /><line x1="18.36" y1="5.64" x2="19.78" y2="4.22" /></svg>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
                 ) : (
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5" /><line x1="12" y1="1" x2="12" y2="3" /><line x1="12" y1="21" x2="12" y2="23" /><line x1="4.22" y1="4.22" x2="5.64" y2="5.64" /><line x1="18.36" y1="18.36" x2="19.78" y2="19.78" /><line x1="1" y1="12" x2="3" y2="12" /><line x1="21" y1="12" x2="23" y2="12" /><line x1="4.22" y1="19.78" x2="5.64" y2="18.36" /><line x1="18.36" y1="5.64" x2="19.78" y2="4.22" /></svg>
                 )}
               </button>
             </div>
@@ -472,85 +450,6 @@ export default function Shell({ children }: { children: React.ReactNode }) {
             {children}
           </div>
         </main>
-
-        {settingsOpen && (
-          <div className="modal show" role="dialog" aria-modal="true" aria-labelledby="settingsTitle" onClick={() => setSettingsOpen(false)}>
-            <div className="modal-box settings-modal-box" onClick={(e) => e.stopPropagation()}>
-              <div className="modal-head"><h3 id="settingsTitle">Pengaturan Workspace</h3></div>
-              <div className="modal-body">
-                <div className="settings-group">
-                  <div className="settings-row">
-                    <div>
-                      <div className="settings-label">Tampilan Tema</div>
-                      <div className="settings-desc">Pilih tema antarmuka gelap atau terang.</div>
-                    </div>
-                    <button type="button" className="btn btn-secondary" onClick={toggleTheme}>
-                      {theme === "dark" ? "Gelap → Terang" : "Terang → Gelap"}
-                    </button>
-                  </div>
-
-                  <div className="settings-row">
-                    <div>
-                      <div className="settings-label">Model Aktif</div>
-                      <div className="settings-desc">Model gratis yang dipakai saat chat.</div>
-                    </div>
-                    <select
-                      className="settings-select"
-                      aria-label="Pilih model aktif"
-                      value={model}
-                      onChange={(e) => pickModel(e.target.value, "available")}
-                    >
-                      {AI_MODELS.filter((m) => m.status === "available").map((m) => (
-                        <option key={m.id} value={m.id}>{m.name}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="settings-row">
-                    <div>
-                      <div className="settings-label">Tingkat Berpikir</div>
-                      <div className="settings-desc">Kedalaman penalaran (reasoning effort).</div>
-                    </div>
-                    <select
-                      className="settings-select"
-                      aria-label="Pilih tingkat berpikir"
-                      value={thinking}
-                      onChange={(e) => setThinkingLevel(e.target.value as ThinkingId)}
-                    >
-                      {THINKING_LEVELS.map((t) => (
-                        <option key={t.id} value={t.id}>{t.label}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="settings-row settings-row-stack">
-                    <div>
-                      <div className="settings-label">Endpoint Backend Kustom</div>
-                      <div className="settings-desc">Kosongkan untuk memakai gateway server bawaan <code>/api/chat</code>.</div>
-                    </div>
-                    <input
-                      className="field"
-                      type="url"
-                      placeholder="https://api.domainanda.com/api/chat"
-                      value={settingsEndpointDraft}
-                      onChange={(e) => setSettingsEndpointDraft(e.target.value)}
-                    />
-                  </div>
-                </div>
-              </div>
-              <div className="modal-actions">
-                <button type="button" className="btn btn-secondary" onClick={() => setSettingsOpen(false)}>Tutup</button>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => { saveEndpoint(settingsEndpointDraft); setSettingsOpen(false); }}
-                >
-                  Simpan Pengaturan
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {renameTarget && (
           <div className="modal show" role="dialog" aria-modal="true" aria-labelledby="renameTitle" onClick={() => setRenameTarget(null)}>
